@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import se.rocketscien.mcp.springpgdbmcpserver.config.ServerListConfig;
 import se.rocketscien.mcp.springpgdbmcpserver.config.ServerListConfig.ServerConfig;
 
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -75,22 +76,39 @@ class DatabaseServiceImpl implements DatabaseService {
     }
 
     private List<Map<String, Object>> executeQuery(ServerConfig server, String sql) throws SQLException {
-        List<Map<String, Object>> results = new ArrayList<>();
+        var readonly = isReadonly(server);
 
-        try (var connection = databaseConnectionsManager.getDataSource(server, isReadonly(server)).getConnection();
-             var statement = connection.createStatement();
-             var resultSet = statement.executeQuery(sql)) {
+        // Multi-statement batches could COMMIT the read-only transaction and then write.
+        if (readonly && !SqlStatementGuard.isSingleStatement(sql)) {
+            throw new SQLException("Query tool in read-only mode accepts exactly one SQL statement");
+        }
 
-            var metaData = resultSet.getMetaData();
-            var columnCount = metaData.getColumnCount();
-
-            while (resultSet.next()) {
-                Map<String, Object> row = new LinkedHashMap<>();
-                for (var i = 1; i <= columnCount; i++) {
-                    row.put(metaData.getColumnLabel(i), resultSet.getObject(i));
+        try (var connection = databaseConnectionsManager.getDataSource(server, readonly).getConnection()) {
+            if (readonly) {
+                // Re-arm the session default: a previous query may have changed it with set_config().
+                try (var statement = connection.createStatement()) {
+                    statement.execute("SET default_transaction_read_only = on");
                 }
-                results.add(row);
             }
+
+            try (var statement = connection.createStatement();
+                 var resultSet = statement.executeQuery(sql)) {
+                return readRows(resultSet);
+            }
+        }
+    }
+
+    private static List<Map<String, Object>> readRows(ResultSet resultSet) throws SQLException {
+        List<Map<String, Object>> results = new ArrayList<>();
+        var metaData = resultSet.getMetaData();
+        var columnCount = metaData.getColumnCount();
+
+        while (resultSet.next()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (var i = 1; i <= columnCount; i++) {
+                row.put(metaData.getColumnLabel(i), resultSet.getObject(i));
+            }
+            results.add(row);
         }
 
         return results;

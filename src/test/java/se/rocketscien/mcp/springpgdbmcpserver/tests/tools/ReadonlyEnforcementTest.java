@@ -51,6 +51,25 @@ class ReadonlyEnforcementTest extends BaseCallToolTest {
     }
 
     @Test
+    void queryToolCannotReEnableWritesWithinBatchViaSetConfig() {
+        var response = query(ALL_TOKEN, RO_SERVER,
+                "SELECT set_config('default_transaction_read_only','off',false); COMMIT; DELETE FROM " + TABLE);
+
+        assertThat(unwrapPayload(getResponseJson(response)).has("error")).isTrue();
+        assertThat(rowCount(TABLE)).isEqualTo(1);
+    }
+
+    @Test
+    void queryToolCannotReEnableWritesForFollowingCallViaSetConfig() {
+        query(ALL_TOKEN, RO_SERVER, "SELECT set_config('default_transaction_read_only','off',false)");
+
+        var response = query(ALL_TOKEN, RO_SERVER, "SELECT 1; DELETE FROM " + TABLE);
+
+        assertThat(unwrapPayload(getResponseJson(response)).has("error")).isTrue();
+        assertThat(rowCount(TABLE)).isEqualTo(1);
+    }
+
+    @Test
     void executeWorksOnReadWriteServer() {
         var response = execute(ALL_TOKEN, RW_SERVER, "INSERT INTO " + TABLE + " (note) VALUES ('written')");
 

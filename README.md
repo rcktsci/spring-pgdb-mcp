@@ -57,7 +57,7 @@ servers:
 | `username` | Username                                           |
 | `password` | Password                                           |
 | `database` | Database name                                      |
-| `readonly` | `true` — SELECT only, `false` — full access        |
+| `readonly` | `true` — read-only mode, `false` — full access      |
 
 ## Authentication
 
@@ -67,7 +67,9 @@ The `auth-tokens` section maps a token to the list of servers the token may acce
 
 - `list` shows only the servers allowed for the token;
 - `query` and `execute` reject server names outside the token's list;
-- `readonly` on an entry overrides the server's own `readonly` for this token; when omitted, the server's `readonly` applies. `readonly: true` makes the server read-only for the token even if the connection is read-write (`execute` rejected, `query` on a read-only session), `readonly: false` grants writes even if the server is configured readonly. In both directions the restriction is enforced on the database session level, so data-modifying CTEs and multi-statement batches obey it too.
+- `readonly` on an entry overrides the server's own `readonly` for this token; when omitted, the server's `readonly` applies. `readonly: true` makes the server read-only for the token even if the connection is read-write (`execute` rejected, `query` limited to one statement in a read-only session), `readonly: false` grants writes even if the server is configured readonly. In both directions the restriction is enforced on the database session level, so data-modifying CTEs and multi-statement batches obey it too.
+
+Read-only mode is defense in depth, not a security boundary: it prevents accidental writes, but a database user with write privileges can still get around it (a writing function, `dblink`, a sequence, and so on). For a real guarantee, connect the read-only server with a PostgreSQL role that has only `SELECT` privileges, owns no objects and has no privileged functions.
 
 If `auth-tokens` is missing or empty, no client can connect.
 
@@ -85,14 +87,14 @@ If `auth-tokens` is missing or empty, no client can connect.
 docker run -d \
   -v ./config.yml:/application/config.yml:ro \
   -p 2345:8080 \
-  ghcr.io/rcktsci/spring-pgdb-mcp:2026-11-24
+  ghcr.io/rcktsci/spring-pgdb-mcp:2026-12-18
 ```
 
 The image is published from `main` on every push as
 `ghcr.io/rcktsci/spring-pgdb-mcp:<date>`, e.g. pull the latest release with:
 
 ```sh
-docker pull ghcr.io/rcktsci/spring-pgdb-mcp:2026-11-24
+docker pull ghcr.io/rcktsci/spring-pgdb-mcp:2026-12-18
 ```
 
 ### Docker Compose
@@ -102,7 +104,7 @@ Example exposing on port 2345:
 ```yaml
 services:
   mcp-server:
-    image: ghcr.io/rcktsci/spring-pgdb-mcp:2026-11-24
+    image: ghcr.io/rcktsci/spring-pgdb-mcp:2026-12-18
     ports:
       - 0.0.0.0:2345:8080/tcp
     volumes:
