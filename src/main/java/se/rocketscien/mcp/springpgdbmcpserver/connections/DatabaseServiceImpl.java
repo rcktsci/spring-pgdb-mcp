@@ -1,14 +1,17 @@
 package se.rocketscien.mcp.springpgdbmcpserver.connections;
 
 import lombok.RequiredArgsConstructor;
+import org.postgresql.util.PGobject;
 import org.springframework.stereotype.Service;
 
 import se.rocketscien.mcp.springpgdbmcpserver.config.ServerListConfig;
 import se.rocketscien.mcp.springpgdbmcpserver.config.ServerListConfig.ServerConfig;
 
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,12 +109,41 @@ class DatabaseServiceImpl implements DatabaseService {
         while (resultSet.next()) {
             Map<String, Object> row = new LinkedHashMap<>();
             for (var i = 1; i <= columnCount; i++) {
-                row.put(metaData.getColumnLabel(i), resultSet.getObject(i));
+                row.put(metaData.getColumnLabel(i), toJsonValue(resultSet.getObject(i)));
             }
             results.add(row);
         }
 
         return results;
+    }
+
+    /**
+     * Converts JDBC values the MCP layer cannot serialize into JSON-friendly ones:
+     * PGobject (jsonb, interval, inet, money, ...) becomes its textual value,
+     * a SQL array becomes a JSON array.
+     */
+    private static Object toJsonValue(Object value) throws SQLException {
+        return switch (value) {
+            case null -> null;
+            case PGobject pg -> pg.getValue();
+            case Array array -> toList(array);
+            default -> value;
+        };
+    }
+
+    private static List<Object> toList(Array array) throws SQLException {
+        Object raw = array.getArray();
+
+        if (raw instanceof Object[] objects) {
+            return Arrays.asList(objects);
+        }
+
+        int length = java.lang.reflect.Array.getLength(raw);
+        List<Object> list = new ArrayList<>(length);
+        for (int i = 0; i < length; i++) {
+            list.add(java.lang.reflect.Array.get(raw, i));
+        }
+        return list;
     }
 
     private Map<String, Object> executeUpdate(ServerConfig server, String sql) throws SQLException {
